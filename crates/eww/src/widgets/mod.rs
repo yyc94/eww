@@ -46,8 +46,8 @@ where
     T: 'static + std::fmt::Display + Send + Sync + Clone,
 {
     if !args.is_empty() {
-        let cmd = cmd.replace("{}", &format!("{}", args[0]));
-        args.iter().enumerate().fold(cmd, |acc, (i, arg)| acc.replace(&format!("{{{}}}", i), &format!("{}", arg)))
+        let cmd = cmd.replace("{}", &eww_shared_util::shell_quote(&args[0]));
+        args.iter().enumerate().fold(cmd, |acc, (i, arg)| acc.replace(&format!("{{{}}}", i), &eww_shared_util::shell_quote(arg)))
     } else {
         cmd.to_string()
     }
@@ -59,9 +59,10 @@ mod test {
     #[test]
     fn test_replace_placeholders() {
         assert_eq!("foo", replace_placeholders("foo", &[""]),);
-        assert_eq!("foo hi", replace_placeholders("foo {}", &["hi"]),);
-        assert_eq!("foo hi", replace_placeholders("foo {}", &["hi", "ho"]),);
-        assert_eq!("bar foo baz", replace_placeholders("{0} foo {1}", &["bar", "baz"]),);
-        assert_eq!("baz foo bar", replace_placeholders("{1} foo {0}", &["bar", "baz"]),);
+        assert_eq!("foo 'hi'", replace_placeholders("foo {}", &["hi"]),);
+        assert_eq!("foo 'hi'", replace_placeholders("foo {}", &["hi", "ho"]),);
+        assert_eq!("'bar' foo 'baz'", replace_placeholders("{0} foo {1}", &["bar", "baz"]),);
+        assert_eq!("'baz' foo 'bar'", replace_placeholders("{1} foo {0}", &["bar", "baz"]),);
+        assert_eq!("foo 'a'\"'\"'b'", replace_placeholders("foo {}", &["a'b"]),);
     }
 }

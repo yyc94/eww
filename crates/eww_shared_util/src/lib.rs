@@ -6,6 +6,23 @@ pub use locale::*;
 pub use span::*;
 pub use wrappers::*;
 
+/// Quote one argument for safe interpolation into a POSIX shell command.
+pub fn shell_quote(value: impl std::fmt::Display) -> String {
+    format!("'{}'", value.to_string().replace('\'', "'\"'\"'"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shell_quote;
+
+    #[test]
+    fn quotes_shell_arguments() {
+        assert_eq!(shell_quote("hello world"), "'hello world'");
+        assert_eq!(shell_quote("a'b"), "'a'\"'\"'b'");
+        assert_eq!(shell_quote("$(touch nope)"), "'$(touch nope)'");
+    }
+}
+
 #[macro_export]
 macro_rules! snapshot_debug {
     ( $($name:ident => $test:expr),* $(,)?) => {

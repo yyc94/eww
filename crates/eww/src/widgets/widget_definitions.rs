@@ -149,6 +149,14 @@ pub(super) fn resolve_widget_attrs(bargs: &mut BuilderArgs, gtk_widget: &gtk::Wi
 
     let css_provider = gtk::CssProvider::new();
     let css_provider2 = css_provider.clone();
+    let global_css_provider = gtk::CssProvider::new();
+    let global_css_value = Rc::new(RefCell::new(None::<String>));
+    let global_css_cleanup = global_css_provider.clone();
+    gtk_widget.connect_destroy(move |_| {
+        if let Some(screen) = gdk::Screen::default() {
+            gtk::StyleContext::remove_provider_for_screen(&screen, &global_css_cleanup);
+        }
+    });
 
     let visible_result: Result<_> = (|| {
         let visible_expr = bargs.widget_use.attrs.attrs.get("visible").map(|x| x.value.as_simplexpr()).transpose()?;
@@ -220,6 +228,21 @@ pub(super) fn resolve_widget_attrs(bargs: &mut BuilderArgs, gtk_widget: &gtk::Wi
             gtk_widget.reset_style();
             css_provider2.load_from_data(grass::from_string(css, &grass::Options::default())?.as_bytes())?;
             gtk_widget.style_context().add_provider(&css_provider2, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION)
+        },
+        // @prop global-css - dynamic scss applied to the process-wide GTK screen
+        prop(global_css: as_string) {
+            if global_css_value.borrow().as_deref() != Some(global_css.as_str()) {
+                global_css_provider.load_from_data(grass::from_string(&global_css, &grass::Options::default())?.as_bytes())?;
+                if let Some(screen) = gdk::Screen::default() {
+                    gtk::StyleContext::remove_provider_for_screen(&screen, &global_css_provider);
+                    gtk::StyleContext::add_provider_for_screen(
+                        &screen,
+                        &global_css_provider,
+                        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+                    );
+                }
+                *global_css_value.borrow_mut() = Some(global_css);
+            }
         },
     });
     Ok(())
@@ -594,33 +617,37 @@ fn build_gtk_image(bargs: &mut BuilderArgs) -> Result<gtk::Image> {
         // @prop preserve-aspect-ratio - whether to keep the aspect ratio when resizing an image. Default: true, false doesn't work for all image types
         // @prop fill-svg - sets the color of svg images
         prop(path: as_string, image_width: as_i32 = -1, image_height: as_i32 = -1, preserve_aspect_ratio: as_bool = true, fill_svg: as_string = "") {
-            if !path.ends_with(".svg") && !fill_svg.is_empty() {
-                log::warn!("Fill attribute ignored, file is not an svg image");
-            }
-
-            if path.ends_with(".gif") {
-                let pixbuf_animation = gtk::gdk_pixbuf::PixbufAnimation::from_file(std::path::PathBuf::from(path))?;
-                gtk_widget.set_from_animation(&pixbuf_animation);
+            if path.is_empty() {
+                gtk_widget.clear();
             } else {
-                let pixbuf;
-                // populate the pixel buffer
-                if path.ends_with(".svg") && !fill_svg.is_empty() {
-                    let svg_data = std::fs::read_to_string(std::path::PathBuf::from(path.clone()))?;
-                    // The fastest way to add/change fill color
-                    let svg_data = if svg_data.contains("fill=") {
-                        let reg = regex::Regex::new(r#"fill="[^"]*""#)?;
-                        reg.replace(&svg_data, &format!("fill=\"{}\"", fill_svg))
-                    } else {
-                        let reg = regex::Regex::new(r"<svg")?;
-                        reg.replace(&svg_data, &format!("<svg fill=\"{}\"", fill_svg))
-                    };
-                    let stream = gtk::gio::MemoryInputStream::from_bytes(&gtk::glib::Bytes::from(svg_data.as_bytes()));
-                    pixbuf = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(&stream, image_width, image_height, preserve_aspect_ratio, None::<&gtk::gio::Cancellable>)?;
-                    stream.close(None::<&gtk::gio::Cancellable>)?;
-                } else {
-                    pixbuf = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(std::path::PathBuf::from(path), image_width, image_height, preserve_aspect_ratio)?;
+                if !path.ends_with(".svg") && !fill_svg.is_empty() {
+                    log::warn!("Fill attribute ignored, file is not an svg image");
                 }
-                gtk_widget.set_from_pixbuf(Some(&pixbuf));
+
+                if path.ends_with(".gif") {
+                    let pixbuf_animation = gtk::gdk_pixbuf::PixbufAnimation::from_file(std::path::PathBuf::from(path))?;
+                    gtk_widget.set_from_animation(&pixbuf_animation);
+                } else {
+                    let pixbuf;
+                    // populate the pixel buffer
+                    if path.ends_with(".svg") && !fill_svg.is_empty() {
+                        let svg_data = std::fs::read_to_string(std::path::PathBuf::from(path.clone()))?;
+                        // The fastest way to add/change fill color
+                        let svg_data = if svg_data.contains("fill=") {
+                            let reg = regex::Regex::new(r#"fill="[^"]*""#)?;
+                            reg.replace(&svg_data, &format!("fill=\"{}\"", fill_svg))
+                        } else {
+                            let reg = regex::Regex::new(r"<svg")?;
+                            reg.replace(&svg_data, &format!("<svg fill=\"{}\"", fill_svg))
+                        };
+                        let stream = gtk::gio::MemoryInputStream::from_bytes(&gtk::glib::Bytes::from(svg_data.as_bytes()));
+                        pixbuf = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(&stream, image_width, image_height, preserve_aspect_ratio, None::<&gtk::gio::Cancellable>)?;
+                        stream.close(None::<&gtk::gio::Cancellable>)?;
+                    } else {
+                        pixbuf = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(std::path::PathBuf::from(path), image_width, image_height, preserve_aspect_ratio)?;
+                    }
+                    gtk_widget.set_from_pixbuf(Some(&pixbuf));
+                }
             }
         },
         // @prop icon - name of a theme icon
